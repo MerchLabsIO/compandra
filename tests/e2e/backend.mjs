@@ -3,6 +3,8 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import pg from 'pg';
+import jwt from 'jsonwebtoken';
+const passwords = new Map();
 const db = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL ?? 'postgres://postgres@localhost:54329/compandra' });
 const files = new Map();
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' };
@@ -23,6 +25,17 @@ http.createServer(async (req, res) => {
     const up = http.request({ port: 3111, path: req.url.replace('/rest/v1', '') || '/', method: req.method, headers }, (r) => { res.writeHead(r.statusCode, { ...r.headers, ...cors }); r.pipe(res); });
     up.on('error', (e) => json(res, 502, { message: e.message })); return up.end(data);
   }
+  if (url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'password') {
+    const b = JSON.parse(await body(req)); const row = (await db.query('select id,email from auth.users where email=$1', [b.email])).rows[0];
+    if (!row || passwords.get(b.email) !== b.password) return json(res, 400, { code: 'invalid_credentials', msg: 'Invalid login credentials', error_code: 'invalid_credentials' });
+    const expires_at = Math.floor(Date.now() / 1000) + 7200;
+    return json(res, 200, { access_token: jwt.sign({ sub: row.id, role: 'authenticated', email: row.email, exp: expires_at }, 'e2e-secret-e2e-secret-e2e-secret-e2e'), refresh_token: 'x', expires_in: 7200, expires_at, token_type: 'bearer', user: { id: row.id, email: row.email, aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '' } });
+  }
+  if (url.pathname === '/auth/v1/user' && req.method === 'PUT') {
+    const b = JSON.parse(await body(req)); const email = (await db.query('select email from auth.users where id=$1', [uidOf(req)])).rows[0].email; passwords.set(email, b.password);
+    return json(res, 200, { id: uidOf(req), email, aud: 'authenticated', app_metadata: {}, user_metadata: {}, created_at: '' });
+  }
+  if (url.pathname === '/auth/v1/recover') return json(res, 200, {});
   if (url.pathname.startsWith('/auth/v1/user')) return json(res, 200, { id: uidOf(req), identities: [{ identity_id: 'x', id: 'x', user_id: uidOf(req), provider: 'email', identity_data: {} }] });
   if (url.pathname.startsWith('/auth/v1/logout')) { res.writeHead(204, cors); return res.end(); }
   const m = url.pathname.match(/^\/storage\/v1\/object\/(sign\/)?([^/]+)\/(.+)$/);

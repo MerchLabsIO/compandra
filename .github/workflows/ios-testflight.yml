@@ -1,0 +1,125 @@
+name: iOS → TestFlight
+
+# Builds the compandra. iPhone/iPad app on a GitHub-hosted Mac and uploads it to TestFlight.
+# Nothing runs on your own computer. Needs these repo secrets:
+#   APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_API_KEY (full .p8 contents)
+# Run it any time: GitHub → Actions → "iOS → TestFlight" → Run workflow.
+# It also runs automatically when native iOS files change on main.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'capacitor.config.ts'
+      - 'scripts/generate-ios-assets.mjs'
+      - '.github/workflows/ios-testflight.yml'
+
+concurrency:
+  group: ios-testflight
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      # Live mode loads https://compandra.merch-labs.io, so the bundled web files are only the offline page.
+      VITE_SUPABASE_URL: https://placeholder.supabase.co
+      VITE_SUPABASE_PUBLISHABLE_KEY: placeholder
+      BUILD_NUMBER: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check secrets are set
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+        run: |
+          missing=0
+          for s in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID ASC_API_KEY; do
+            if [ -z "${!s}" ]; then echo "::error::Missing repo secret $s"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Install and build web shell
+        run: |
+          npm ci
+          npm run build
+          npx cap sync ios
+
+      - name: Prepare App Store Connect key
+        env:
+          ASC_API_KEY: ${{ secrets.ASC_API_KEY }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          # Rebuild a clean PEM no matter how the key was pasted (one line, missing headers,
+          # extra spaces/quotes, Windows line endings, or the whole file base64-encoded).
+          python3 - "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" <<'PY'
+          import os, re, sys, base64, textwrap
+          raw = os.environ["ASC_API_KEY"].strip().strip('"').strip("'")
+          if "BEGIN" not in raw:
+              try:
+                  dec = base64.b64decode(re.sub(r"\s", "", raw)).decode()
+                  if "BEGIN" in dec: raw = dec
+              except Exception: pass
+          body = re.sub(r"-----(BEGIN|END)[^-]*-----", "", raw)
+          body = re.sub(r"[^A-Za-z0-9+/=]", "", body)
+          if len(body) < 100: sys.exit("::error::ASC_API_KEY secret doesn't look like a .p8 key (too short). Re-paste the full file contents.")
+          pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(textwrap.wrap(body, 64)) + "\n-----END PRIVATE KEY-----\n"
+          open(sys.argv[1], "w").write(pem)
+          print(f"Key normalized: {len(body)} base64 chars")
+          PY
+          openssl pkey -in "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" -noout && echo "Key parses OK" || { echo "::error::ASC_API_KEY isn't a valid private key. Re-copy the .p8 file contents into the secret."; exit 1; }
+          sed "s/__TEAM_ID__/${APPLE_TEAM_ID}/" ios/ci/ExportOptions.plist > "$RUNNER_TEMP/ExportOptions.plist"
+          xcodebuild -version
+
+      - name: Archive (iPhone + iPad)
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild archive \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/compandra.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+            CODE_SIGN_STYLE=Automatic \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+
+      - name: Sign and upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/compandra.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey_${ASC_KEY_ID}.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+          echo "### ✅ compandra. build $BUILD_NUMBER uploaded to TestFlight" >> "$GITHUB_STEP_SUMMARY"
+          echo "It appears in App Store Connect → compandra. → TestFlight after Apple finishes processing (usually 5–15 min)." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"

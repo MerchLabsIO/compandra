@@ -7,6 +7,7 @@ React, TypeScript, Vite, Tailwind, shadcn-style components, Supabase, Netlify, i
 - **Set it up:** [docs/SETUP.md](docs/SETUP.md)
 - **How it's built:** [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **Running tests:** [docs/TESTING.md](docs/TESTING.md)
+- **iPhone and iPad app:** [docs/IOS_SETUP.md](docs/IOS_SETUP.md)
 - **What's done and what isn't:** [docs/CHECKLIST.md](docs/CHECKLIST.md)
 
 ```bash

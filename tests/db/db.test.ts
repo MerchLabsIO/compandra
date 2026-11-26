@@ -205,6 +205,38 @@ describe('storage policies', () => {
   });
 });
 
+describe('lists', () => {
+  it('editors manage, viewers only check off, outsiders see nothing, duplicates reset', async () => {
+    const [l] = await as(U.editor, `insert into event_lists(event_id,name) values($1,'Grocery') returning id`, [ev]);
+    const [i] = await as(U.editor, `insert into event_list_items(event_id,list_id,name) values($1,$2,'Milk') returning id`, [ev, l.id]);
+    await expect(as(U.viewer, `insert into event_list_items(event_id,list_id,name) values($1,$2,'X')`, [ev, l.id])).rejects.toThrow(/row-level security/);
+    const [d] = await as(U.viewer, 'update event_list_items set is_done=true where id=$1 returning done_by', [i.id]);
+    expect(d.done_by).toBe(U.viewer);
+    await expect(as(U.viewer, `update event_list_items set name='z' where id=$1`, [i.id])).rejects.toThrow(/check items off/);
+    expect(await as(U.outsider, 'select id from event_lists')).toHaveLength(0);
+    const nw = await rpc1(U.owner, `select duplicate_event($1,'Copy','2028-01-01')`, [ev]);
+    const items = await as(U.owner, `select is_done from event_list_items where event_id=$1`, [nw]);
+    expect(items).toHaveLength(1); expect(items[0].is_done).toBe(false);
+  });
+});
+
+describe('admin dashboard', () => {
+  it('is limited to platform admins and exposes only totals', async () => {
+    await expect(as(U.owner, 'select admin_stats()')).rejects.toThrow(/permission/);
+    await expect(as(U.owner, 'select * from platform_admins')).rejects.toThrow(/permission denied/);
+    await expect(as(U.owner, `insert into platform_admins values ($1)`, [U.owner])).rejects.toThrow(/permission denied/);
+    await expect(as(null, 'select admin_stats()')).rejects.toThrow(/permission denied/);
+    const a = await mk('admin');
+    await c.query('insert into platform_admins(user_id) values ($1)', [a]);
+    const [r] = await as(a, 'select admin_stats() s');
+    expect(r.s.users).toBeGreaterThan(4);
+    expect(r.s.families_list.length).toBeGreaterThan(0);
+    expect(Object.keys(r.s.families_list[0]).sort()).toEqual(['created_at', 'events', 'guests', 'id', 'last_activity', 'members', 'name']);
+    expect(r.s.signups_by_week).toHaveLength(8);
+    expect(await as(a, 'select id from events')).toHaveLength(0);
+  });
+});
+
 describe('RPCs', () => {
   it('internal sync functions are not callable by clients', async () => {
     await expect(as(U.outsider, 'select sync_travel_item(t) from travel_segments t')).rejects.toThrow(/permission denied/);

@@ -20,6 +20,8 @@ Authentication > URL Configuration:
 
 Authentication > Sign In / Providers: turn on **Allow manual linking** so people can connect Google and Apple from Profile.
 
+Password sign-in uses Supabase's Email provider, which is on by default. Keep **Confirm email** on so nobody can register with an address they don't own.
+
 Authentication > Email Templates > Magic Link: add the code so sign-in works inside the installed iPhone app (a link opens in Safari, outside the app):
 ```html
 <h2>Sign in</h2>

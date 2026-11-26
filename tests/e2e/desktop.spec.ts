@@ -22,3 +22,40 @@ test('desktop board drags, side panel, search', async ({ page, context }) => {
   await page.getByLabel('Search').fill('HTL-00');
   await expect(page.getByText('Palm Court Hotel (fictional)')).toBeVisible();
 });
+
+test('public pages load without signing in, including through the service worker', async ({ page }) => {
+  await page.goto('/privacy.html');
+  await expect(page.getByRole('heading', { name: 'Privacy policy' })).toBeVisible();
+  await page.goto('/about.html');
+  await expect(page.getByRole('link', { name: 'Privacy policy' })).toBeVisible();
+  await page.goto('/login');
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.waitForFunction(() => navigator.serviceWorker.controller != null, null, { timeout: 15000 }).catch(() => page.reload());
+  await page.goto('/privacy.html');
+  await expect(page.getByRole('heading', { name: 'Google user data' })).toBeVisible();
+  await page.getByText('Effective November').waitFor();
+  await page.screenshot({ path: 'tests/e2e/shots/privacy.png' });
+  await page.goto('/about.html'); await page.waitForTimeout(300); await page.screenshot({ path: 'tests/e2e/shots/about.png' });
+  await page.goto('/login');
+  await expect(page.getByRole('heading', { name: 'compandra.' })).toBeVisible();
+});
+
+test('admin dashboard shows totals to admins only', async ({ page, context, browser }) => {
+  const { u } = await familyWithSample('Admin');
+  await db.query('insert into platform_admins(user_id) values ($1)', [u.id]);
+  await signIn(context, u);
+  await page.goto('/profile');
+  await page.getByRole('link', { name: 'Admin dashboard' }).click();
+  await expect(page.getByRole('heading', { name: 'Admin', exact: true })).toBeVisible();
+  await expect(page.getByText('Test family').first()).toBeVisible();
+  await shot(page, 'admin');
+  const other = await familyWithSample('Regular');
+  const oc = await browser.newContext(); await signIn(oc, other.u);
+  const p = await oc.newPage();
+  await p.goto('http://localhost:4173/profile');
+  await expect(p.getByRole('heading', { name: 'Profile' })).toBeVisible();
+  await expect(p.getByRole('link', { name: 'Admin dashboard' })).toHaveCount(0);
+  await p.goto('http://localhost:4173/admin');
+  await expect(p.getByRole('heading', { name: "This page isn't available" })).toBeVisible();
+  await oc.close();
+});
