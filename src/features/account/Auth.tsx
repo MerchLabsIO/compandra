@@ -12,6 +12,7 @@ import { authProviders, brand } from '@/config/brand';
 import { friendlyError, rpc } from '@/data/api';
 import { authRedirectUrl } from '@/lib/platform';
 import { isConfigured, supabase } from '@/lib/supabase';
+import { isNative } from '@/lib/native';
 import { Compass } from 'lucide-react';
 
 const NEXT = `${brand.storagePrefix}-next`;
@@ -58,8 +59,8 @@ export function SignInPanel({ next }: { next?: string }) {
   const label = { signin: 'Sign in', signup: 'Create account', forgot: 'Email me a reset link', link: 'Email me a sign-in link' }[mode];
   const textLink = 'min-h-11 font-semibold text-teal';
   return <div className="space-y-2.5">
-    {authProviders.apple && <Button variant="ink" size="lg" className="w-full bg-black hover:bg-black" onClick={() => oauth('apple')}><Apple />Continue with Apple</Button>}
-    {authProviders.google && <Button variant="outline" size="lg" className="w-full" onClick={() => oauth('google')}><Google />Continue with Google</Button>}
+    {authProviders.apple && !isNative && <Button variant="ink" size="lg" className="w-full bg-black hover:bg-black" onClick={() => oauth('apple')}><Apple />Continue with Apple</Button>}
+    {authProviders.google && !isNative && <Button variant="outline" size="lg" className="w-full" onClick={() => oauth('google')}><Google />Continue with Google</Button>}
     <form onSubmit={submit} className="space-y-3 pt-3">
       <Field label="Email" htmlFor="e"><Input id="e" type="email" required autoCapitalize="off" autoComplete={mode === 'signup' ? 'email' : 'username'} value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@example.com" /></Field>
       {usesPassword && <Field label="Password" htmlFor="p" hint={mode === 'signup' ? 'At least 8 characters.' : undefined}><Input id="p" type="password" required autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>}

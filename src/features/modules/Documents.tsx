@@ -10,6 +10,7 @@ import { deleteDocument, friendlyError, signedUrl, updateRow, uploadDocument, ty
 import { useRun } from '@/data/hooks';
 import { formatBytes } from '@/lib/utils';
 import { openExternal } from '@/lib/platform';
+import { isNative } from '@/lib/native';
 import { useEvent } from '../event/EventContext';
 import type { DocumentRow } from '@/domain/types';
 
@@ -46,6 +47,12 @@ export function UploadButton({ eventId, link, label, icon, variant = 'primary', 
 }
 export async function openDoc(d: DocumentRow) {
   // Open synchronously so iOS Safari does not block the popup, then point it at the short-lived URL.
+  if (isNative) {
+    // In the app, a new window opens Safari directly, so get the short-lived link first.
+    try { openExternal(await signedUrl(d.storage_path, 300)); }
+    catch (e) { toast.error(/not found/i.test((e as Error).message) ? "This file isn't available." : friendlyError(e)); }
+    return;
+  }
   const w = window.open('', '_blank');
   try { const u = await signedUrl(d.storage_path, 300); if (w) w.location.href = u; else openExternal(u); }
   catch (e) { w?.close(); toast.error(/not found/i.test((e as Error).message) ? "This file isn't available." : friendlyError(e)); }

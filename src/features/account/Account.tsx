@@ -14,6 +14,7 @@ import { authRedirectUrl } from '@/lib/platform';
 import { supabase } from '@/lib/supabase';
 import { cn, uuid } from '@/lib/utils';
 import { authProviders } from '@/config/brand';
+import { isNative } from '@/lib/native';
 import type { NotificationRow } from '@/domain/types';
 import { InviteSheet } from '../event/People';
 import { CompanyLogo } from '@/components/CompanyLogo';
@@ -67,6 +68,7 @@ export function ProfilePage() {
   React.useEffect(() => { setName(profile?.display_name ?? ''); }, [profile?.display_name]);
   const ids = useQuery({ queryKey: ['identities', userId], queryFn: async () => (await supabase.auth.getUserIdentities()).data?.identities ?? [], enabled: !!session && navigator.onLine });
   const members = useQuery({ queryKey: ['ws-members', workspace?.id], enabled: !!workspace, queryFn: () => loadWorkspaceMembers(workspace!.id) });
+  const admin = useQuery({ queryKey: ['is-admin', userId], enabled: !!userId && navigator.onLine, retry: false, queryFn: () => rpc<boolean>('is_platform_admin', {}) });
   if (!profile) return <PageLoader />;
   const owner = role === 'owner';
   const setPref = async (k: string, v: boolean) => { const { error } = await supabase.from('profiles').update({ notification_prefs: { ...profile.notification_prefs, [k]: v } }).eq('id', userId); if (error) toast.error(friendlyError(error)); await refresh(); };
@@ -80,7 +82,7 @@ export function ProfilePage() {
     <PasswordCard />
     <section><h2 className="mb-2 font-display text-[21px] font-semibold">Sign-in methods</h2><Card className="divide-y divide-line">
       {ids.data?.map((i) => <div key={i.identity_id} className="flex min-h-14 items-center justify-between px-4"><span className="font-medium">{PROVIDER[i.provider] ?? i.provider}</span>{(ids.data?.length ?? 0) > 1 ? <Button size="sm" variant="dangerSoft" onClick={async () => { if (await confirmDialog({ title: `Disconnect ${PROVIDER[i.provider] ?? i.provider}?`, action: 'Disconnect', destructive: true })) { const { error } = await supabase.auth.unlinkIdentity(i); if (error) toast.error(friendlyError(error)); await ids.refetch(); } }}>Disconnect</Button> : <Badge tone="teal">Connected</Badge>}</div>)}
-      {(['apple', 'google'] as const).filter((p) => authProviders[p] && !ids.data?.some((i) => i.provider === p)).map((p) => <div key={p} className="flex min-h-14 items-center justify-between px-4"><span className="font-medium">{PROVIDER[p]}</span><Button size="sm" variant="soft" onClick={() => link(p)}>Connect</Button></div>)}
+      {(['apple', 'google'] as const).filter((p) => authProviders[p] && !isNative && !ids.data?.some((i) => i.provider === p)).map((p) => <div key={p} className="flex min-h-14 items-center justify-between px-4"><span className="font-medium">{PROVIDER[p]}</span><Button size="sm" variant="soft" onClick={() => link(p)}>Connect</Button></div>)}
     </Card></section>
     <FamiliesCard />
     {workspace && <section><div className="mb-2 flex items-center justify-between"><h2 className="font-display text-[21px] font-semibold">{workspace.name}</h2>{owner && <Button size="sm" onClick={() => setInvite(true)}><UserPlus className="h-4 w-4" />Invite</Button>}</div>
@@ -88,6 +90,7 @@ export function ProfilePage() {
         {owner && m.user_id !== userId ? <><Select aria-label={`Role for ${m.profile?.display_name}`} className="w-28" value={m.role} onChange={async (e) => { try { await updateRow('workspace_members', m.id, { role: e.target.value }); toast.success('Role changed'); } catch (x) { toast.error(friendlyError(x)); } await refreshMembers(); }}><option value="owner">Owner</option><option value="editor">Editor</option><option value="viewer">Viewer</option>{m.role === 'guest' && <option value="guest">Guest</option>}</Select><Button size="icon" variant="ghost" aria-label={`Remove ${m.profile?.display_name}`} onClick={async () => { if (await confirmDialog({ title: `Remove ${m.profile?.display_name}?`, body: 'They lose access to family events.', action: 'Remove', destructive: true })) { try { await deleteRow('workspace_members', m.id); toast.success('Removed'); } catch (x) { toast.error(friendlyError(x)); } await refreshMembers(); } }}><X className="h-5 w-5" /></Button></> : <Badge className="capitalize">{m.role}</Badge>}</Card></li>)}</ul></section>}
     <section><h2 className="mb-1 font-display text-[21px] font-semibold">Notifications</h2><p className="mb-2 text-ink-soft">These appear inside the app. Phone push alerts and email aren't available yet.</p><Card className="divide-y divide-line">{PREFS.map((p) => <label key={p.k} className="flex min-h-14 items-center justify-between px-4 font-medium">{p.l}<input type="checkbox" className="h-6 w-6 accent-teal" checked={profile.notification_prefs?.[p.k] !== false} onChange={(e) => setPref(p.k, e.target.checked)} /></label>)}</Card></section>
     {workspace && (owner || role === 'editor') && <section><h2 className="mb-1 font-display text-[21px] font-semibold">Sample event</h2><p className="mb-2 text-ink-soft">Add a fictional competition weekend to see how everything connects. You can delete it later.</p><div className="flex gap-2"><Select aria-label="When the sample starts" value={sample} onChange={(e) => setSample(e.target.value)}><option value="later">Starts in two weeks</option><option value="now">Starting today (see Go Mode)</option></Select><Button variant="soft" onClick={async () => { try { const d = new Date(); const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; const id = await rpc<string>('create_sample_event', { p_workspace: workspace.id, p_start: sample === 'now' ? today : addDays(today, 14) }); await qc.invalidateQueries({ queryKey: keys.events }); nav(`/events/${id}`); } catch (e) { toast.error(friendlyError(e)); } }}>Add</Button></div></section>}
+    {admin.data === true && <Button asChild variant="soft" className="w-full"><Link to="/admin">Admin dashboard</Link></Button>}
     <Button variant="outline" className="w-full" onClick={signOut}><LogOut className="h-5 w-5" />Sign out</Button>
     <CompanyLogo className="mx-auto" />
     {invite && workspace && <InviteSheet workspaceId={workspace.id} title={workspace.name} onClose={() => setInvite(false)} />}

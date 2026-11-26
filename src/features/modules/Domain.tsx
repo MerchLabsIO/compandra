@@ -31,45 +31,69 @@ const Docs = ({ docs, canEdit, eventId, link }: { docs: DocumentRow[]; canEdit: 
 
 // ─── Travel ───
 const modes = [{ value: 'flight', label: 'Flight' }, { value: 'rental_car', label: 'Rental car' }, { value: 'personal_vehicle', label: 'Personal vehicle' }, { value: 'train', label: 'Train' }, { value: 'shuttle', label: 'Shuttle' }, { value: 'other', label: 'Other' }];
-const isFlight = (v: any) => v.mode === 'flight', isGround = (v: any) => v.mode !== 'flight';
+type TravelMode = TravelSegment['mode'];
+const F = (name: string, label: string, extra: Partial<FieldDef> = {}): FieldDef => ({ name, label, ...extra });
+const half = { half: true };
+// Each type asks only for what applies to it. Fields reuse the same stored columns, so agenda linking is unchanged.
+const travelFields: Record<TravelMode, FieldDef[]> = {
+  flight: [F('carrier', 'Airline', { ...half, placeholder: 'Delta' }), F('flight_number', 'Flight number', { ...half, placeholder: '1234' }), F('origin', 'From', { ...half, placeholder: 'ATL' }), F('destination', 'To', { ...half, placeholder: 'MCO' }), F('depart_local', 'Departs (local time)', { type: 'datetime' }), F('arrive_local', 'Arrives (local time)', { type: 'datetime' }), F('confirmation_number', 'Confirmation number'), F('travelers', 'Travelers', { type: 'people' }), F('seats', 'Seats', half), F('terminal', 'Terminal', half), F('gate', 'Gate', half)],
+  rental_car: [F('carrier', 'Rental company', { placeholder: 'Enterprise' }), F('seats', 'Vehicle', { placeholder: 'Midsize SUV' }), F('pickup_location', 'Pickup location', { placeholder: 'MCO Airport' }), F('depart_local', 'Pickup time', { type: 'datetime' }), F('dropoff_location', 'Return location'), F('arrive_local', 'Return time', { type: 'datetime' }), F('confirmation_number', 'Reservation number'), F('travelers', 'Drivers', { type: 'people' }), F('parking_info', 'Parking')],
+  personal_vehicle: [F('carrier', 'Vehicle', { placeholder: 'Family van' }), F('origin', 'Starting from', { ...half, placeholder: 'Home' }), F('destination', 'Going to', half), F('depart_local', 'Leave at', { type: 'datetime' }), F('arrive_local', 'Expected arrival', { type: 'datetime' }), F('travelers', 'Who is riding', { type: 'people' }), F('parking_info', 'Parking')],
+  train: [F('carrier', 'Train line', { ...half, placeholder: 'Amtrak' }), F('flight_number', 'Train number', half), F('origin', 'From station', half), F('destination', 'To station', half), F('depart_local', 'Departs (local time)', { type: 'datetime' }), F('arrive_local', 'Arrives (local time)', { type: 'datetime' }), F('confirmation_number', 'Confirmation number'), F('travelers', 'Passengers', { type: 'people' }), F('terminal', 'Coach', half), F('seats', 'Seats', half), F('gate', 'Platform', half)],
+  shuttle: [F('carrier', 'Shuttle company'), F('pickup_location', 'Pickup location'), F('dropoff_location', 'Drop-off location'), F('depart_local', 'Pickup time', { type: 'datetime' }), F('arrive_local', 'Expected drop-off', { type: 'datetime' }), F('confirmation_number', 'Confirmation number'), F('travelers', 'Passengers', { type: 'people' })],
+  other: [F('carrier', 'Name or company'), F('origin', 'From', half), F('destination', 'To', half), F('depart_local', 'Starts', { type: 'datetime' }), F('arrive_local', 'Ends', { type: 'datetime' }), F('confirmation_number', 'Confirmation number'), F('travelers', 'Travelers', { type: 'people' })],
+};
+const travelColumns = ['carrier', 'flight_number', 'origin', 'destination', 'arrive_local', 'confirmation_number', 'seats', 'terminal', 'gate', 'pickup_location', 'dropoff_location', 'parking_info'];
+const legOptions = [{ value: 'outbound', label: 'Outbound' }, { value: 'return', label: 'Return' }, { value: 'connecting', label: 'Connecting' }, { value: 'other', label: 'Other' }];
 export function TravelPage() {
   const { b, canEdit, run, people } = useEvent();
   const { form, setForm, close } = useEditor(b.travel);
   const row = form?.row;
   const fields: FieldDef[] = [
-    { name: 'mode', label: 'Type', type: 'select', options: modes, half: true }, { name: 'direction', label: 'Leg', type: 'select', half: true, options: [{ value: 'outbound', label: 'Outbound' }, { value: 'return', label: 'Return' }, { value: 'connecting', label: 'Connecting' }, { value: 'other', label: 'Other' }] },
-    { name: 'carrier', label: 'Airline or company', half: true }, { name: 'flight_number', label: 'Flight or train number', half: true, show: (v) => v.mode === 'flight' || v.mode === 'train' },
-    { name: 'origin', label: 'From', half: true, placeholder: 'ATL' }, { name: 'destination', label: 'To', half: true, placeholder: 'MCO' },
-    { name: 'depart_local', label: 'Departs (local time)', type: 'datetime', required: true }, { name: 'arrive_local', label: 'Arrives (local time)', type: 'datetime' },
-    { name: 'confirmation_number', label: 'Confirmation number' }, { name: 'travelers', label: 'Travelers', type: 'people', people },
-    { name: 'seats', label: 'Seats', half: true, show: isFlight }, { name: 'terminal', label: 'Terminal', half: true, show: isFlight }, { name: 'gate', label: 'Gate', half: true, show: isFlight },
-    { name: 'pickup_location', label: 'Pickup location', show: isGround }, { name: 'dropoff_location', label: 'Drop-off location', show: isGround }, { name: 'parking_info', label: 'Parking', show: isGround }, { name: 'notes', label: 'Notes', type: 'textarea' },
+    // A rental has no outbound or return leg, so Type takes the full row there.
+    { name: 'mode', label: 'Type', type: 'select', options: modes, show: (v) => v.mode === 'rental_car' },
+    { name: 'mode', label: 'Type', type: 'select', options: modes, half: true, show: (v) => v.mode !== 'rental_car' },
+    { name: 'direction', label: 'Leg', type: 'select', half: true, options: legOptions, show: (v) => v.mode !== 'rental_car' },
+    ...(Object.keys(travelFields) as TravelMode[]).flatMap((mode) => travelFields[mode].map((d) => ({ ...d, people: d.type === 'people' ? people : undefined, show: (v: Record<string, any>) => v.mode === mode }))),
+    { name: 'notes', label: 'Notes', type: 'textarea' },
   ];
   const noon = `${b.event.start_date}T09:00`;
   const defaults = { mode: row?.mode ?? 'flight', direction: row?.direction ?? 'outbound', carrier: row?.carrier ?? '', flight_number: row?.flight_number ?? '', origin: row?.origin ?? '', destination: row?.destination ?? '', depart_local: row ? toLocalInput(row.depart_local) : noon, arrive_local: toLocalInput(row?.arrive_local), confirmation_number: row?.confirmation_number ?? '', seats: row?.seats ?? '', terminal: row?.terminal ?? '', gate: row?.gate ?? '', pickup_location: row?.pickup_location ?? '', dropoff_location: row?.dropoff_location ?? '', parking_info: row?.parking_info ?? '', notes: row?.notes ?? '', travelers: row ? b.travelers.filter((t) => t.segment_id === row.id).map((t) => t.participant_id) : [] };
-  const submit = async ({ travelers, ...r }: Record<string, any>) => { const ok = await run(async () => { const p = nullify({ ...r, depart_tz: b.event.timezone, arrive_tz: b.event.timezone }); let id = row?.id; if (row) await saveVersioned('travel_segments', row, p); else id = (await insertRow('travel_segments', { event_id: b.event.id, ...p })).id; await setPeople('travel_segment_travelers', 'segment_id', id!, b.event.id, travelers); return true; }, row ? 'Saved. Agenda updated.' : 'Added to the agenda'); if (ok) close(); };
+  const submit = async ({ travelers, ...r }: Record<string, any>) => {
+    // Switching type clears details that don't apply to the new type.
+    if (r.mode !== row?.mode) { const keep = travelFields[r.mode as TravelMode].map((d) => d.name); for (const c of travelColumns) if (!keep.includes(c)) r[c] = ''; }
+    const ok = await run(async () => { const p = nullify({ ...r, depart_tz: b.event.timezone, arrive_tz: b.event.timezone }); let id = row?.id; if (row) await saveVersioned('travel_segments', row, p); else id = (await insertRow('travel_segments', { event_id: b.event.id, ...p })).id; await setPeople('travel_segment_travelers', 'segment_id', id!, b.event.id, travelers); return true; }, row ? 'Saved. Agenda updated.' : 'Added to the agenda');
+    if (ok) close();
+  };
   return (
     <div className="mx-auto max-w-2xl p-4 lg:p-6">
       <Head title="Travel" label="Add" onAdd={canEdit ? () => setForm({}) : undefined} />
       {!b.travel.length && <EmptyState icon={Plane} title="No travel yet" body="Add a flight, rental car, or drive. It shows up on the agenda automatically." />}
       <div className="space-y-3">{b.travel.map((t) => <TravelCard key={t.id} t={t} onEdit={() => setForm({ row: t })} />)}</div>
-      {form && <Sheet open onOpenChange={(o) => !o && close()} title={row ? 'Edit travel' : 'Add travel'}><SimpleForm fields={fields} defaults={defaults} submitLabel={row ? 'Save changes' : 'Add travel'} onSubmit={submit} onDelete={row ? () => del(run, 'travel_segments', row.id, 'travel', close) : undefined} refine={(v) => (v.arrive_local && v.arrive_local < v.depart_local ? { path: 'arrive_local', message: 'Arrival must be after departure' } : null)} /></Sheet>}
+      {form && <Sheet open onOpenChange={(o) => !o && close()} title={row ? 'Edit travel' : 'Add travel'}><SimpleForm fields={fields} defaults={defaults} submitLabel={row ? 'Save changes' : 'Add travel'} onSubmit={submit} onDelete={row ? () => del(run, 'travel_segments', row.id, 'travel', close) : undefined} refine={(v) => (!v.depart_local ? { path: 'depart_local', message: 'Choose a date and time' } : v.arrive_local && v.arrive_local < v.depart_local ? { path: 'arrive_local', message: 'This must be after the start time' } : null)} /></Sheet>}
     </div>
   );
 }
+const peopleLabel: Record<TravelMode, string> = { flight: 'Travelers', rental_car: 'Drivers', personal_vehicle: 'Riding', train: 'Passengers', shuttle: 'Passengers', other: 'Travelers' };
+const arriveWord: Record<TravelMode, string> = { flight: 'arrives', rental_car: 'returns', personal_vehicle: 'arrives', train: 'arrives', shuttle: 'drop-off', other: 'ends' };
 export function TravelCard({ t, onEdit, pass }: { t: TravelSegment; onEdit?: () => void; pass?: boolean }) {
   const { b, canEdit } = useEvent();
   const I = t.mode === 'flight' ? Plane : t.mode === 'train' ? Train : Car;
   const who = b.travelers.filter((x) => x.segment_id === t.id).map((x) => b.participants.find((p) => p.id === x.participant_id)?.display_name).filter(Boolean).join(', ');
   const docs = b.documents.filter((d) => d.travel_segment_id === t.id);
+  const usesStops = t.mode === 'rental_car' || t.mode === 'shuttle';
+  const from = usesStops ? t.pickup_location : t.origin;
+  const to = usesStops ? t.dropoff_location : t.destination;
+  const rental = t.mode === 'rental_car', train = t.mode === 'train';
+  const details = t.confirmation_number || t.seats || t.terminal || t.gate || who || t.parking_info || t.notes;
   return (
     <div className="ticket">
       <div className="p-4">
-        <div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 font-semibold"><I className="h-5 w-5 text-teal" aria-hidden />{[t.carrier, t.flight_number].filter(Boolean).join(' ') || modes.find((m) => m.value === t.mode)?.label}</span><Badge className="capitalize">{t.direction}</Badge></div>
-        {(t.origin || t.destination) && <div className="mt-2 font-display text-[28px] font-bold leading-tight">{t.origin}{t.destination ? ` to ${t.destination}` : ''}</div>}
-        <p className="text-ink-soft">{formatLocalStamp(t.depart_local)}{t.arrive_local ? `, arrives ${formatLocalStamp(t.arrive_local)}` : ''}</p>
+        <div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2 font-semibold"><I className="h-5 w-5 text-teal" aria-hidden />{[t.carrier, t.flight_number].filter(Boolean).join(' ') || modes.find((m) => m.value === t.mode)?.label}</span>{!rental && <Badge className="capitalize">{t.direction}</Badge>}</div>
+        {(from || to) && <div className="mt-2 font-display text-[28px] font-bold leading-tight">{from}{to ? ` to ${to}` : ''}</div>}
+        <p className="text-ink-soft">{formatLocalStamp(t.depart_local)}{t.arrive_local ? `, ${arriveWord[t.mode]} ${formatLocalStamp(t.arrive_local)}` : ''}</p>
       </div>
-      {(t.confirmation_number || t.seats || t.terminal || t.gate || who || t.pickup_location || t.parking_info || t.notes) && <><div className="ticket-perf" /><div className="p-4"><CopyConf v={t.confirmation_number} /><dl className="mt-1 grid grid-cols-2 gap-3"><Fact k="Travelers" v={who} /><Fact k="Seats" v={t.seats} /><Fact k="Terminal" v={t.terminal} /><Fact k="Gate" v={t.gate} /><Fact k="Pickup" v={t.pickup_location} /><Fact k="Drop-off" v={t.dropoff_location} /><Fact k="Parking" v={t.parking_info} /><Fact k="Notes" v={t.notes} /></dl></div></>}
+      {details && <><div className="ticket-perf" /><div className="p-4"><CopyConf v={t.confirmation_number} /><dl className="mt-1 grid grid-cols-2 gap-3"><Fact k={peopleLabel[t.mode]} v={who} /><Fact k={rental ? 'Vehicle' : 'Seats'} v={t.seats} /><Fact k={train ? 'Coach' : 'Terminal'} v={t.terminal} /><Fact k={train ? 'Platform' : 'Gate'} v={t.gate} /><Fact k="Parking" v={t.parking_info} /><Fact k="Notes" v={t.notes} /></dl></div></>}
       {!pass && <div className="flex flex-wrap items-start gap-2 px-4 pb-4"><Docs docs={docs} canEdit={canEdit} eventId={t.event_id} link={{ travel_segment_id: t.id }} />{canEdit && onEdit && <Button variant="soft" onClick={onEdit}><Pencil className="h-4 w-4" />Edit</Button>}</div>}
       {pass && docs.length > 0 && <div className="px-4 pb-4"><DocList docs={docs} /></div>}
     </div>

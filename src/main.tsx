@@ -7,6 +7,7 @@ import App from './App';
 import { AuthProvider } from '@/auth/AuthProvider';
 import { keys } from '@/data/hooks';
 import { syncQueue } from '@/offline/queue';
+import { initNative } from '@/lib/native';
 import './index.css';
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: true } } });
@@ -15,7 +16,8 @@ function SyncRefresh() {
   useEffect(() => { syncQueue.onSynced((ids) => ids.forEach((id) => qc.invalidateQueries({ queryKey: keys.bundle(id) }))); }, [qc]);
   return null;
 }
-if (import.meta.env.PROD) registerSW({ immediate: true });
+if (import.meta.env.PROD && 'serviceWorker' in navigator) registerSW({ immediate: true });
+void initNative();
 createRoot(document.getElementById('root')!).render(
   <StrictMode><QueryClientProvider client={client}><BrowserRouter><AuthProvider><SyncRefresh /><App /></AuthProvider></BrowserRouter></QueryClientProvider></StrictMode>,
 );

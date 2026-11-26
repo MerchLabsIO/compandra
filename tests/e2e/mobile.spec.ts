@@ -33,8 +33,8 @@ test('new user: onboarding, wizard, itinerary, travel link, packing', async ({ p
 
   await page.goto(`/events/${ev}/travel`);
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByLabel('Airline or company').fill('Delta');
-  await page.getByLabel('Flight or train number').fill('123');
+  await page.getByLabel('Airline').fill('Delta');
+  await page.getByLabel('Flight number').fill('123');
   await page.getByLabel('From').fill('ATL'); await page.getByLabel('To', { exact: true }).fill('MCO');
   await page.getByLabel('Departs (local time)').fill('2027-03-12T08:30');
   await page.getByRole('button', { name: 'Add travel' }).click();
@@ -114,7 +114,29 @@ test('invitation, viewer limits, conflict, documents, sign out wipes cache', asy
   // Document upload with signed URL
   await page.goto(`/events/${ev}/documents`);
   await page.getByTestId('file-input').setInputFiles({ name: 'ticket.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 test') });
-  await expect(page.getByRole('button', { name: 'ticket.pdf 1 KB' })).toBeVisible();
+  await expect(page.getByLabel('Document name')).toHaveValue('ticket');
+  await page.getByLabel('Document name').fill('');
+  await page.getByRole('button', { name: 'Add document' }).click();
+  await expect(page.getByText('Give each document a name.')).toBeVisible();
+  await page.getByLabel('Document name').fill('Park tickets');
+  await shot(page, 'doc-name');
+  await page.getByRole('button', { name: 'Add document' }).click();
+  await expect(page.getByRole('button', { name: /^Park tickets/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Rename Park tickets' }).click();
+  await page.getByLabel('Document name').fill('Saturday park tickets');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await expect(page.getByRole('button', { name: /^Saturday park tickets/ })).toBeVisible();
+  expect((await db.query(`select 1 from documents where event_id=$1 and name='Saturday park tickets'`, [ev])).rowCount).toBe(1);
+  // Attaching from inside an activity sheet keeps the sheet open and names the file.
+  await page.goto(`/events/${ev}/agenda`);
+  await page.getByRole('tab', { name: 'Compact' }).click().catch(() => {});
+  await page.getByRole('button', { name: /Team pizza dinner/ }).click();
+  await expect(page.getByRole('button', { name: 'Attach' })).toBeVisible();
+  await page.getByTestId('file-input').first().setInputFiles({ name: 'menu.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 menu') });
+  await page.getByLabel('Document name').fill('Pizza menu');
+  await page.getByRole('button', { name: 'Add document' }).click();
+  await expect(page.getByRole('button', { name: /^Pizza menu/ })).toBeVisible();
+  expect((await db.query(`select itinerary_item_id from documents where event_id=$1 and name='Pizza menu'`, [ev])).rows[0].itinerary_item_id).not.toBeNull();
   await shot(page, 'documents');
 
   // Invite a viewer
@@ -140,10 +162,140 @@ test('invitation, viewer limits, conflict, documents, sign out wipes cache', asy
   // Sign out wipes the encrypted store
   await vp.goto('http://localhost:4173/profile');
   await vp.getByRole('button', { name: 'Sign out' }).click();
-  await expect(vp.getByRole('button', { name: 'Continue with Apple' })).toBeVisible();
+  await expect(vp.getByRole('button', { name: 'Create an account' })).toBeVisible();
   const left = await vp.evaluate(() => new Promise<number>((ok) => { const r = indexedDB.open('compandra-secure', 1); r.onsuccess = () => { const q = r.result.transaction('kv').objectStore('kv').count(); q.onsuccess = () => ok(q.result); }; }));
   expect(left).toBe(0);
   await expect(vp.getByRole('img', { name: 'Merch Labs' })).toBeVisible();
   await expect(vp.getByRole('heading', { name: 'compandra.' })).toBeVisible();
   await shot(vp, 'login'); await vc.close();
+});
+
+test('set a password in Profile, sign out, sign back in with it', async ({ browser }) => {
+  const { u } = await familyWithSample('Pat');
+  const a = await browser.newContext({ viewport: { width: 390, height: 844 } }); await signIn(a, u);
+  const p = await a.newPage();
+  await p.goto('http://localhost:4173/profile');
+  await p.getByLabel('New password', { exact: true }).fill('short');
+  await p.getByLabel('Confirm new password').fill('short');
+  await p.getByRole('button', { name: 'Save password' }).click();
+  await expect(p.getByText('Use at least 8 characters')).toBeVisible();
+  await p.getByLabel('New password', { exact: true }).fill('a-long-password');
+  await p.getByLabel('Confirm new password').fill('a-long-password');
+  await p.getByRole('button', { name: 'Save password' }).click();
+  await expect(p.getByText('Password saved')).toBeVisible();
+  await a.close();
+  const b = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const l = await b.newPage();
+  await l.goto('http://localhost:4173/login');
+  await l.getByLabel('Email').fill(u.email);
+  await l.getByLabel('Password').fill('wrong-password');
+  await l.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(l.getByText('do not match')).toBeVisible();
+  await shot(l, 'login-password');
+  await l.getByLabel('Password').fill('a-long-password');
+  await l.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(l.getByRole('heading', { name: /Hi, Pat/ })).toBeVisible();
+  await l.goto('http://localhost:4173/login');
+  await b.close();
+});
+
+test('two families: create, filter, choose family, invited guest can start their own', async ({ page, context }) => {
+  const { u, ws, ev } = await familyWithSample('Sam'); await signIn(context, u);
+  await page.goto('/profile');
+  await page.getByLabel('Create a new family').fill('The Second family');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(page.getByText('Family created')).toBeVisible();
+  await shot(page, 'families');
+  await page.goto('/');
+  await page.getByRole('button', { name: 'The Second family' }).click();
+  await expect(page.getByRole('heading', { name: 'Plan your first event' })).toBeVisible();
+  await page.getByRole('button', { name: 'All families' }).click();
+  await expect(page.getByRole('heading', { name: /Orlando/ })).toBeVisible();
+  await shot(page, 'home-families');
+  await page.goto('/events/new');
+  await page.getByRole('button', { name: /^Custom/ }).click();
+  await page.getByLabel('Event name').fill('Family Two Trip');
+  await page.getByLabel('Start date').fill('2027-08-01'); await page.getByLabel('End date').fill('2027-08-02');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByLabel('Which family is this for?').selectOption({ label: 'Test family' });
+  await page.getByRole('button', { name: 'Create event' }).click();
+  await expect(page.getByRole('heading', { name: 'Family Two Trip', level: 2 })).toBeVisible();
+  expect((await db.query(`select workspace_id from events where title='Family Two Trip' and workspace_id=$1`, [ws])).rowCount).toBe(1);
+
+  const g = await makeUser('Gia');
+  const token = (await asUser(u.id, `select create_invitation($1,'g@example.test','viewer',$2) t`, [ws, ev]))[0].t;
+  await asUser(g.id, 'select accept_invitation($1)', [token]);
+  const gc = await context.browser()!.newContext({ viewport: { width: 390, height: 844 } }); await signIn(gc, g);
+  const gp = await gc.newPage();
+  await gp.goto('http://localhost:4173/events/new');
+  await expect(gp.getByRole('heading', { name: 'Create a family first' })).toBeVisible();
+  await gp.goto('http://localhost:4173/profile');
+  await gp.getByLabel('Create a new family').fill('Gia family');
+  await gp.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(gp.getByText('Family created')).toBeVisible();
+  await gp.goto('http://localhost:4173/events/new');
+  await expect(gp.getByRole('heading', { name: 'What are you planning?' })).toBeVisible();
+  await gp.goto('http://localhost:4173/');
+  await expect(gp.getByRole('heading', { name: /Orlando/ })).toBeVisible();
+  await gc.close();
+});
+
+test('lists: presets, custom list, add, check off, available from More', async ({ page, context }) => {
+  const { u, ev } = await familyWithSample('Lee'); await signIn(context, u);
+  await page.goto(`/events/${ev}`);
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('link', { name: 'Lists', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'No lists yet' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create a list' }).click();
+  await shot(page, 'list-new');
+  await page.getByRole('button', { name: 'Grocery' }).click();
+  await page.getByLabel('Add to Grocery').fill('Milk'); await page.getByRole('button', { name: 'Add item' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Milk' })).toBeVisible();
+  await page.getByLabel('Add to Grocery').fill('Eggs'); await page.keyboard.press('Enter');
+  await expect(page.getByRole('checkbox', { name: 'Eggs' })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Milk' }).click();
+  await expect(page.getByRole('heading', { name: 'Done' })).toBeVisible();
+  await expect.poll(async () => (await db.query(`select is_done from event_list_items where event_id=$1 and name='Milk'`, [ev])).rows[0].is_done).toBe(true);
+  await shot(page, 'lists');
+  await page.getByRole('button', { name: 'New list' }).click();
+  await expect(page.getByRole('button', { name: 'Grocery' })).toHaveCount(0);
+  await page.getByLabel('Or create your own').fill('Beach ideas');
+  await page.getByRole('button', { name: 'Create list' }).click();
+  await expect(page.getByRole('tab', { name: /Beach ideas/ })).toHaveAttribute('aria-selected', 'true');
+  await page.reload();
+  await expect(page.getByRole('tab', { name: /Grocery 1\/2/ })).toBeVisible();
+});
+
+test('travel form adapts to the selected type and saves to the agenda', async ({ page, context }) => {
+  const { u, ev } = await familyWithSample('Ty'); await signIn(context, u);
+  await page.goto(`/events/${ev}/travel`);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(page.getByLabel('Gate')).toBeVisible();
+  await page.getByLabel('Airline').fill('Delta');
+  await page.getByLabel('Type').selectOption('rental_car');
+  await expect(page.getByLabel('Rental company')).toBeVisible();
+  await expect(page.getByLabel('Gate')).toHaveCount(0);
+  await expect(page.getByLabel('Leg')).toHaveCount(0);
+  await page.getByLabel('Rental company').fill('Enterprise');
+  await page.getByLabel('Vehicle').fill('Midsize SUV');
+  await page.getByLabel('Pickup location').fill('MCO Airport');
+  await page.getByLabel('Return location').fill('MCO Airport');
+  await page.getByLabel('Pickup time').fill(`${today()}T10:00`);
+  await page.getByLabel('Reservation number').fill('RES-9');
+  await shot(page, 'travel-rental');
+  await page.getByRole('button', { name: 'Add travel' }).click();
+  await expect(page.getByText('MCO Airport to MCO Airport')).toBeVisible();
+  await expect(page.getByText('Midsize SUV')).toBeVisible();
+  const row = (await db.query(`select seats, pickup_location, flight_number from travel_segments where event_id=$1 and carrier='Enterprise'`, [ev])).rows[0];
+  expect(row).toEqual({ seats: 'Midsize SUV', pickup_location: 'MCO Airport', flight_number: null });
+  expect((await db.query(`select title from itinerary_items where event_id=$1 and title like 'Rental car Enterprise%'`, [ev])).rowCount).toBe(1);
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByLabel('Type').selectOption('train');
+  await expect(page.getByLabel('Platform')).toBeVisible();
+  await page.getByLabel('Type').selectOption('personal_vehicle');
+  await expect(page.getByLabel('Who is riding')).toHaveCount(0);
+  await expect(page.getByText('Who is riding')).toBeVisible();
+  await expect(page.getByLabel('Confirmation number')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add travel' }).click();
+  await expect(page.getByText('Choose a date and time').or(page.getByText('Added to the agenda'))).toBeVisible();
 });
