@@ -14,6 +14,7 @@ import { OverviewPage } from '@/features/event/Overview';
 import { AgendaPage } from '@/features/event/Agenda';
 import { TodayPage } from '@/features/event/Today';
 import { WhatsNewPage } from '@/features/event/WhatsNew';
+import { ChatPage } from '@/features/event/Chat';
 import { ParticipantsPage } from '@/features/event/People';
 import { SettingsPage } from '@/features/event/Settings';
 import { CompetitionPage, PassesPage, StayPage, TravelPage } from '@/features/modules/Domain';
@@ -50,6 +51,7 @@ export default function App() {
             <Route index element={<OverviewPage />} />
             <Route path="today" element={<TodayPage />} />
             <Route path="updates" element={<WhatsNewPage />} />
+            <Route path="chat" element={<ChatPage />} />
             <Route path="agenda" element={<AgendaPage />} />
             <Route path="passes" element={<PassesPage />} />
             <Route path="travel" element={<TravelPage />} />

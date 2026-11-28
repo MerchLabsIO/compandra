@@ -340,3 +340,54 @@ test("what's new: badge, bell, feed, notification, and clearing after viewing", 
   await page.getByText('added 2 packing items').click();
   await expect(page).toHaveURL(/\/packing$/);
 });
+
+test('chat: @mention picker, notification, badge, and everyone sees the message', async ({ page, context, browser }) => {
+  const { u, ws, ev } = await familyWithSample('Owen');
+  const m = await makeUser('Mara Lee');
+  const t = (await asUser(u.id, `select create_invitation($1,'m@example.test','editor') t`, [ws]))[0].t;
+  await asUser(m.id, 'select accept_invitation($1)', [t]);
+  await signIn(context, m);
+  await page.goto(`/events/${ev}`);
+  await page.getByRole('link', { name: 'Chat', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Start the conversation' })).toBeVisible();
+  await page.getByLabel('Message', { exact: true }).fill('Hi everyone');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('button', { name: 'Hi everyone' })).toBeVisible();
+  await page.getByLabel('Message', { exact: true }).pressSequentially('@Ow');
+  await expect(page.getByRole('listbox', { name: 'People to mention' })).toBeVisible();
+  await shot(page, 'chat-mention');
+  await page.getByRole('option').getByRole('button', { name: 'Owen' }).click();
+  await page.getByLabel('Message', { exact: true }).pressSequentially('can you grab the tickets?');
+  await expect(page.getByLabel('Message', { exact: true })).toHaveValue('@Owen can you grab the tickets?');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('@Owen')).toBeVisible();
+  await expect.poll(async () => (await db.query(`select mentions::text[] m from event_messages where event_id=$1 and body like '@Owen%'`, [ev])).rows[0]?.m).toEqual([u.id]);
+  await expect.poll(async () => (await db.query(`select 1 from notifications where user_id=$1 and kind='mention'`, [u.id])).rowCount).toBe(1);
+  const n = (await db.query(`select title, link, read_at from notifications where user_id=$1 and kind='mention'`, [u.id])).rows[0];
+  expect(n.title).toBe('Mara Lee mentioned you in Orlando Competition Weekend (Sample)');
+  expect(n.read_at).toBeNull();
+
+  // Owen sees the mention badge, opens the chat, and it clears.
+  const oc = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true }); await signIn(oc, u);
+  const op = await oc.newPage();
+  await op.goto('http://localhost:4173/');
+  await expect(op.getByLabel('2 unread messages, you were mentioned')).toBeVisible();
+  await op.goto(`http://localhost:4173/events/${ev}`);
+  await expect(op.getByRole('link', { name: 'Chat, 2 unread, you were mentioned' })).toBeVisible();
+  await op.getByRole('link', { name: 'Chat, 2 unread, you were mentioned' }).click();
+  await expect(op.getByRole('button', { name: '@Owen can you grab the tickets?' })).toBeVisible();
+  await expect(op.getByText('Mara Lee,').first()).toBeVisible();
+  await shot(op, 'chat-owen');
+  await expect(op.getByRole('link', { name: 'Chat', exact: true })).toBeVisible();
+  await expect.poll(async () => (await db.query(`select read_at from notifications where user_id=$1 and kind='mention'`, [u.id])).rows[0].read_at).not.toBeNull();
+  // Owen replies; only Mara's own message can be deleted by her.
+  await op.getByLabel('Message', { exact: true }).fill('On it!');
+  await op.getByRole('button', { name: 'Send' }).click();
+  await expect(op.getByRole('button', { name: 'On it!' })).toBeVisible();
+  await expect(op.getByRole('button', { name: 'Hi everyone' })).toBeDisabled();
+  await op.getByRole('button', { name: 'On it!' }).click();
+  await op.getByRole('button', { name: 'Delete' }).click();
+  await op.getByRole('button', { name: 'Delete', exact: true }).last().click();
+  await expect(op.getByText('Message deleted')).toBeVisible();
+  await oc.close();
+});

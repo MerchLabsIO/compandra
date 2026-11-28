@@ -252,6 +252,55 @@ describe("what's new", () => {
   });
 });
 
+describe('event chat', () => {
+  it('lets everyone on the event read and post, and notifies only valid mentions', async () => {
+    const e = await rpc1(U.owner, `select create_event($1::jsonb)`, [JSON.stringify({ workspace_id: ws, title: 'Chat trip', start_date: '2027-10-01', end_date: '2027-10-02', member_ids: [U.editor, U.viewer] })]);
+    const people = await as(U.viewer, 'select user_id from chat_members($1)', [e]);
+    expect(people.map((p) => p.user_id)).toEqual(expect.arrayContaining([U.owner, U.editor, U.viewer]));
+    expect(people.map((p) => p.user_id)).not.toContain(U.outsider);
+    // Viewers can post; mentions of outsiders and of yourself are dropped.
+    const [m] = await as(U.viewer, `insert into event_messages(event_id, body, mentions) values($1, $2, $3) returning id, mentions, created_by`,
+      [e, '  @editor can you grab snacks?  ', [U.editor, U.outsider, U.viewer]]);
+    expect(m.mentions).toEqual([U.editor]);
+    expect(m.created_by).toBe(U.viewer);
+    const [n] = await as(U.editor, `select title, body, link from notifications where kind='mention' and event_id=$1`, [e]);
+    expect(n.title).toBe('viewer mentioned you in Chat trip');
+    expect(n.body).toBe('@editor can you grab snacks?');
+    expect(n.link).toBe(`/events/${e}/chat`);
+    expect(await as(U.owner, `select 1 from notifications where kind='mention' and event_id=$1`, [e])).toHaveLength(0);
+    expect(await as(U.outsider, `select 1 from notifications where kind='mention'`)).toHaveLength(0);
+    // Everyone on the event sees it; outsiders can't read or post.
+    expect(await as(U.owner, 'select id from event_messages where event_id=$1', [e])).toHaveLength(1);
+    expect(await as(U.outsider, 'select id from event_messages where event_id=$1', [e])).toHaveLength(0);
+    await expect(as(U.outsider, `insert into event_messages(event_id, body) values($1,'hi')`, [e])).rejects.toThrow(/row-level security/);
+    await expect(as(U.editor, `insert into event_messages(event_id, body, created_by) values($1,'spoof',$2)`, [e, U.owner])).rejects.toThrow(/row-level security/);
+    await expect(as(U.outsider, 'select * from chat_members($1)', [e])).rejects.toThrow(/access/);
+    // Unread counts, with a flag when you were mentioned; opening the chat clears both.
+    const [u] = await as(U.editor, 'select unread, mentioned from unread_chat() where event_id=$1', [e]);
+    expect(u).toEqual({ unread: 1, mentioned: true });
+    expect((await as(U.owner, 'select mentioned from unread_chat() where event_id=$1', [e]))[0].mentioned).toBe(false);
+    expect(await as(U.viewer, 'select 1 from unread_chat() where event_id=$1', [e])).toHaveLength(0);
+    await as(U.editor, 'select mark_chat_seen($1)', [e]);
+    expect(await as(U.editor, 'select 1 from unread_chat() where event_id=$1', [e])).toHaveLength(0);
+    expect(await as(U.editor, `select 1 from notifications where kind='mention' and event_id=$1 and read_at is null`, [e])).toHaveLength(0);
+    // Chat doesn't flood What's New.
+    expect(await as(U.editor, `select 1 from activity_log where event_id=$1 and entity_type not in ('event','participant','member','packing','task')`, [e])).toHaveLength(0);
+    // Only the author can delete, and a deleted message keeps no text.
+    expect(await as(U.editor, 'update event_messages set deleted_at=now() where id=$1 returning id', [m.id])).toHaveLength(0);
+    await expect(as(U.viewer, `update event_messages set body='edited' where id=$1`, [m.id])).rejects.toThrow(/deleted by the person/);
+    const [d] = await as(U.viewer, 'update event_messages set deleted_at=now() where id=$1 returning body, mentions, deleted_at', [m.id]);
+    expect(d.body).toBe(''); expect(d.mentions).toEqual([]); expect(d.deleted_at).not.toBeNull();
+  });
+  it('respects the mentions preference', async () => {
+    const e = await rpc1(U.owner, `select create_event($1::jsonb)`, [JSON.stringify({ workspace_id: ws, title: 'Quiet trip', start_date: '2027-10-05', end_date: '2027-10-05', member_ids: [U.editor] })]);
+    await as(U.editor, `update profiles set notification_prefs = notification_prefs || '{"mentions": false}' where id=$1`, [U.editor]);
+    await as(U.owner, `insert into event_messages(event_id, body, mentions) values($1,'@editor hi',$2)`, [e, [U.editor]]);
+    expect(await as(U.editor, `select 1 from notifications where kind='mention' and event_id=$1`, [e])).toHaveLength(0);
+    expect((await as(U.editor, 'select mentioned from unread_chat() where event_id=$1', [e]))[0].mentioned).toBe(true);
+    await as(U.editor, `update profiles set notification_prefs = notification_prefs || '{"mentions": true}' where id=$1`, [U.editor]);
+  });
+});
+
 describe('lists', () => {
   it('editors manage, viewers only check off, outsiders see nothing, duplicates reset', async () => {
     const [l] = await as(U.editor, `insert into event_lists(event_id,name) values($1,'Grocery') returning id`, [ev]);

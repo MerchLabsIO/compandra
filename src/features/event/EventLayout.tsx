@@ -1,9 +1,9 @@
 import * as React from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarCheck, Ellipsis, Plus, Search, Settings, Ticket, LayoutDashboard, Compass, ClipboardList, CheckSquare, NotebookPen, Bell, Sparkles } from 'lucide-react';
+import { ArrowLeft, CalendarCheck, Ellipsis, Plus, Search, Settings, Ticket, LayoutDashboard, Compass, ClipboardList, CheckSquare, NotebookPen, Bell, Sparkles, MessageCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { useEventRealtime } from '@/realtime/useRealtime';
-import { useUnseen } from '@/data/hooks';
+import { useUnreadChat, useUnseen } from '@/data/hooks';
 import { Button } from '@/components/ui/button';
 import { EmptyState, PageLoader, Segmented, Input, Field } from '@/components/ui/misc';
 import { Sheet, useIsDesktop } from '@/components/ui/sheet';
@@ -47,6 +47,7 @@ export function EventLayout() {
   const { pathname } = useLocation();
   const desktop = useIsDesktop();
   const unseen = useUnseen().get(eventId) ?? 0;
+  const chat = useUnreadChat().get(eventId) ?? { unread: 0, mentioned: false };
   const ctx: EventCtx | null = q.data && derived ? {
     b: q.data, ...derived, mode, setMode, run, userId, openItem: setItemId, addActivity: (defaults) => setForm({ defaults }),
     editItem: (item) => { setItemId(null); setForm({ item }); }, quickAdd: () => setQuick(true), openMore: () => setMore(true),
@@ -61,11 +62,12 @@ export function EventLayout() {
   const base = `/events/${eventId}`;
   const mods = MODULE_ORDER.filter((k) => event.modules.includes(k) || !MODULES[k].optional);
   const pinned = (event.pinned_modules.filter((k) => mods.includes(k)).slice(0, 3)) as ModuleKey[];
-  const tabs = mode === 'go'
-    ? [{ to: `${base}/today`, label: 'Today', icon: CalendarCheck }, { to: `${base}/agenda`, label: 'Agenda', icon: ClipboardList }, { to: `${base}/passes`, label: 'Passes', icon: Ticket }, { to: `${base}/updates`, label: "What's New", icon: Sparkles }, { to: `/search?event=${eventId}`, label: 'Search', icon: Search }, { to: `${base}/tasks`, label: 'Tasks', icon: CheckSquare }]
-    : [{ to: base, label: 'Overview', icon: LayoutDashboard, end: true }, ...pinned.map((k) => ({ to: `${base}/${MODULES[k].path}`, label: MODULES[k].label, icon: MODULES[k].icon }))];
-  const showFab = ctx.canEdit && !/\/(settings|participants)$/.test(pathname);
-  const desktopTabs = [{ to: base, label: 'Overview', end: true }, { to: `${base}/today`, label: 'Today' }, { to: `${base}/updates`, label: "What's New" }, ...mods.map((k) => ({ to: `${base}/${MODULES[k].path}`, label: MODULES[k].label })), { to: `${base}/passes`, label: 'Passes' }];
+  const chatTab = { to: `${base}/chat`, label: 'Chat', icon: MessageCircle, badge: chat.unread, mentioned: chat.mentioned };
+  const tabs: { to: string; label: string; icon: typeof Plus; end?: boolean; badge?: number; mentioned?: boolean }[] = mode === 'go'
+    ? [{ to: `${base}/today`, label: 'Today', icon: CalendarCheck }, { to: `${base}/agenda`, label: 'Agenda', icon: ClipboardList }, chatTab, { to: `${base}/passes`, label: 'Passes', icon: Ticket }, { to: `${base}/tasks`, label: 'Tasks', icon: CheckSquare }]
+    : [{ to: base, label: 'Overview', icon: LayoutDashboard, end: true }, ...pinned.map((k) => ({ to: `${base}/${MODULES[k].path}`, label: MODULES[k].label, icon: MODULES[k].icon })), chatTab];
+  const showFab = ctx.canEdit && !/\/(settings|participants|chat)$/.test(pathname);
+  const desktopTabs = [{ to: base, label: 'Overview', end: true }, { to: `${base}/today`, label: 'Today' }, { to: `${base}/updates`, label: "What's New" }, { to: `${base}/chat`, label: chat.unread ? `Chat (${chat.unread})` : 'Chat' }, ...mods.map((k) => ({ to: `${base}/${MODULES[k].path}`, label: MODULES[k].label })), { to: `${base}/passes`, label: 'Passes' }];
 
   return (
     <EventCtxProvider.Provider value={ctx}>
@@ -89,14 +91,14 @@ export function EventLayout() {
 
       <nav aria-label="Event" className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-card/95 pb-safe backdrop-blur lg:hidden">
         <div className="grid h-[4.5rem]" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, 1fr)` }}>
-          {tabs.map((t) => <NavLink key={t.to} to={t.to} end={(t as { end?: boolean }).end} className={({ isActive }) => cn('flex flex-col items-center justify-center gap-0.5 text-[12px] font-semibold', isActive ? 'text-teal' : 'text-ink-soft')}><t.icon className="h-6 w-6" aria-hidden />{t.label}</NavLink>)}
+          {tabs.map((t) => <NavLink key={t.to} to={t.to} end={t.end} aria-label={t.badge ? `${t.label}, ${t.badge} unread${t.mentioned ? ', you were mentioned' : ''}` : undefined} className={({ isActive }) => cn('relative flex flex-col items-center justify-center gap-0.5 text-[12px] font-semibold', isActive ? 'text-teal' : 'text-ink-soft')}><t.icon className="h-6 w-6" aria-hidden />{t.label}{!!t.badge && <span aria-hidden className={cn('absolute left-1/2 top-2 ml-1.5 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-bold text-white', t.mentioned ? 'bg-gold' : 'bg-accent')}>{t.mentioned ? '@' : t.badge > 9 ? '9+' : t.badge}</span>}</NavLink>)}
           <button onClick={() => setMore(true)} className="flex flex-col items-center justify-center gap-0.5 text-[12px] font-semibold text-ink-soft"><Ellipsis className="h-6 w-6" aria-hidden />More</button>
         </div>
       </nav>
 
       <Sheet open={more} onOpenChange={setMore} title="Event sections">
         <div className="grid grid-cols-3 gap-2.5 pb-3">
-          {[{ to: base, label: 'Overview', icon: LayoutDashboard }, { to: `${base}/today`, label: 'Today', icon: CalendarCheck }, { to: `${base}/passes`, label: 'Passes', icon: Ticket },
+          {[{ to: base, label: 'Overview', icon: LayoutDashboard }, { to: `${base}/today`, label: 'Today', icon: CalendarCheck }, { to: `${base}/chat`, label: 'Chat', icon: MessageCircle }, { to: `${base}/updates`, label: "What's New", icon: Sparkles }, { to: `${base}/passes`, label: 'Passes', icon: Ticket }, { to: `/search?event=${eventId}`, label: 'Search', icon: Search },
             ...mods.map((k) => ({ to: `${base}/${MODULES[k].path}`, label: MODULES[k].label, icon: MODULES[k].icon })), { to: `${base}/settings`, label: 'Settings', icon: Settings }].map((m) => (
             <Link key={m.to} to={m.to} onClick={() => setMore(false)} className="flex min-h-[5.25rem] flex-col items-center justify-center gap-1.5 rounded-2xl bg-card text-[14px] font-semibold shadow-soft"><m.icon className="h-6 w-6 text-teal" aria-hidden />{m.label}</Link>
           ))}
