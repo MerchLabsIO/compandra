@@ -39,7 +39,7 @@ export function SearchPage() {
     <ul className="mt-4 space-y-2">{r.data?.map((x) => { const I = kindIcon[x.kind] ?? FileText; return <li key={x.kind + x.id}><Link to={`/events/${x.event_id}${kindPath[x.kind] ?? ''}`} className="flex min-h-16 items-center gap-3 rounded-2xl bg-card p-3 shadow-soft"><I className="h-5 w-5 shrink-0 text-teal" aria-hidden /><span className="min-w-0"><span className="block truncate font-semibold">{x.title}</span>{x.subtitle && <span className="block truncate text-[15px] text-ink-soft">{x.subtitle}</span>}</span></Link></li>; })}</ul></div>;
 }
 const PROVIDER = { google: 'Google', apple: 'Apple', email: 'Email' } as Record<string, string>;
-const PREFS = [{ k: 'schedule_changes', l: 'Schedule changes' }, { k: 'task_assigned', l: 'Tasks assigned to me' }, { k: 'comments', l: 'Comments' }];
+const PREFS = [{ k: 'new_activity', l: 'New things added to my events' }, { k: 'schedule_changes', l: 'Schedule changes' }, { k: 'task_assigned', l: 'Tasks assigned to me' }, { k: 'comments', l: 'Comments' }];
 function PasswordCard() {
   const [sp, setSp] = useSearchParams(); const resetting = sp.get('reset') === '1';
   const [pw, setPw] = React.useState(''); const [again, setAgain] = React.useState(''); const [busy, setBusy] = React.useState(false);

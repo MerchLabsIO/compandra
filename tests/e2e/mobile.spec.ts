@@ -299,3 +299,44 @@ test('travel form adapts to the selected type and saves to the agenda', async ({
   await page.getByRole('button', { name: 'Add travel' }).click();
   await expect(page.getByText('Choose a date and time').or(page.getByText('Added to the agenda'))).toBeVisible();
 });
+
+test("what's new: badge, bell, feed, notification, and clearing after viewing", async ({ page, context, browser }) => {
+  const { u, ws, ev } = await familyWithSample('Owen');
+  const m = await makeUser('Mara');
+  const t = (await asUser(u.id, `select create_invitation($1,'m@example.test','editor') t`, [ws]))[0].t;
+  await asUser(m.id, 'select accept_invitation($1)', [t]);
+  await asUser(m.id, 'select mark_event_seen($1)', [ev]);
+  await signIn(context, m);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /Hi, Mara/ })).toBeVisible();
+  await expect(page.getByLabel(/new update/)).toHaveCount(0);
+  // Owen adds things while Mara isn't looking.
+  await asUser(u.id, `insert into itinerary_items(event_id,title) values($1,'Sunset cruise')`, [ev]);
+  const [l] = await asUser(u.id, `select id from packing_lists where event_id=$1 limit 1`, [ev]);
+  await asUser(u.id, `insert into packing_items(event_id,list_id,name) values($1,$2,'Rain jackets'),($1,$2,'Ponchos')`, [ev, l.id]);
+  await page.reload();
+  await expect(page.getByLabel('3 new updates')).toBeVisible();
+  await shot(page, 'home-badge');
+  await page.getByRole('link', { name: /Orlando/ }).first().click();
+  await expect(page.getByRole('link', { name: "What's new, 3 unseen" })).toBeVisible();
+  await expect(page.getByText('3 updates since you last looked')).toBeVisible();
+  await page.getByRole('link', { name: "What's new, 3 unseen" }).click();
+  await expect(page.getByRole('heading', { name: "What's New" })).toBeVisible();
+  await expect(page.getByText('added 2 packing items')).toBeVisible();
+  await expect(page.getByText(/Ponchos, Rain jackets|Rain jackets, Ponchos/)).toBeVisible();
+  await expect(page.getByText('added an activity')).toBeVisible();
+  await expect(page.getByText('New', { exact: true }).first()).toBeVisible();
+  await shot(page, 'whats-new');
+  await expect(page.getByRole('link', { name: "What's new", exact: true })).toBeVisible();
+  // The notification was grouped into one and is now read.
+  const n = (await db.query(`select title, group_count, read_at from notifications where user_id=$1 and kind='new_activity' and event_id=$2 order by created_at desc limit 1`, [m.id, ev])).rows[0];
+  expect(n.title).toBe('Owen added to Orlando Competition Weekend (Sample)');
+  expect(n.group_count).toBe(3);
+  expect(n.read_at).not.toBeNull();
+  await page.goto('/');
+  await expect(page.getByLabel(/new update/)).toHaveCount(0);
+  // Tapping the item leads to the right section.
+  await page.goto(`/events/${ev}/updates`);
+  await page.getByText('added 2 packing items').click();
+  await expect(page).toHaveURL(/\/packing$/);
+});

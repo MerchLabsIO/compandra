@@ -13,6 +13,7 @@ import { EventLayout } from '@/features/event/EventLayout';
 import { OverviewPage } from '@/features/event/Overview';
 import { AgendaPage } from '@/features/event/Agenda';
 import { TodayPage } from '@/features/event/Today';
+import { WhatsNewPage } from '@/features/event/WhatsNew';
 import { ParticipantsPage } from '@/features/event/People';
 import { SettingsPage } from '@/features/event/Settings';
 import { CompetitionPage, PassesPage, StayPage, TravelPage } from '@/features/modules/Domain';
@@ -48,6 +49,7 @@ export default function App() {
           <Route path="/events/:eventId" element={<EventLayout />}>
             <Route index element={<OverviewPage />} />
             <Route path="today" element={<TodayPage />} />
+            <Route path="updates" element={<WhatsNewPage />} />
             <Route path="agenda" element={<AgendaPage />} />
             <Route path="passes" element={<PassesPage />} />
             <Route path="travel" element={<TravelPage />} />

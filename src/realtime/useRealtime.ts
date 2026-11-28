@@ -12,7 +12,7 @@ export function useEventRealtime(eventId: string) {
   useEffect(() => {
     let t: ReturnType<typeof setTimeout> | undefined;
     let joined = false;
-    const refresh = () => { clearTimeout(t); t = setTimeout(() => qc.invalidateQueries({ queryKey: keys.bundle(eventId) }), 250); };
+    const refresh = () => { clearTimeout(t); t = setTimeout(() => { void qc.invalidateQueries({ queryKey: keys.bundle(eventId) }); void qc.invalidateQueries({ queryKey: ['unseen'] }); }, 250); };
     const ch = supabase.channel(`event:${eventId}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_log', filter: `event_id=eq.${eventId}` }, refresh)
       .subscribe((s) => { if (s === 'SUBSCRIBED') { if (joined) refresh(); joined = true; } });
@@ -29,6 +29,11 @@ export function useNotificationsRealtime(userId: string) {
         toast(n.title, { description: n.body ?? undefined });
         void qc.invalidateQueries({ queryKey: ['notifications', userId] });
         void qc.invalidateQueries({ queryKey: keys.events });
+        void qc.invalidateQueries({ queryKey: ['unseen'] });
+      })
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, () => {
+        void qc.invalidateQueries({ queryKey: ['notifications', userId] });
+        void qc.invalidateQueries({ queryKey: ['unseen'] });
       }).subscribe();
     return () => { void supabase.removeChannel(ch); };
   }, [userId, qc]);

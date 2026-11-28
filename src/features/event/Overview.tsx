@@ -8,6 +8,8 @@ import { currentAndNext, sortItems } from '@/domain/schedule';
 import { packingProgress } from '@/domain/packing';
 import type { ActivityEntry } from '@/domain/types';
 import { useEvent } from './EventContext';
+import { useUnseen } from '@/data/hooks';
+import { Sparkles } from 'lucide-react';
 import { ActivityRow } from './ActivityRow';
 import { NowNext } from './Today';
 
@@ -22,6 +24,7 @@ export function describeActivity(a: ActivityEntry, who: string) {
 export function OverviewPage() {
   const { b, state, today, nowTime, personName, canEdit, mode, setMode, addActivity, openMore } = useEvent();
   const e = b.event, base = `/events/${e.id}`;
+  const unseen = useUnseen().get(e.id) ?? 0;
   const dayMap = new Map(b.days.map((d) => [d.id, d.day_date]));
   const todayDay = b.days.find((d) => d.day_date === today);
   const todays = todayDay ? b.items.filter((i) => i.event_day_id === todayDay.id) : [];
@@ -54,6 +57,7 @@ export function OverviewPage() {
             <Link to={`${base}/participants`} aria-label="See people"><AvatarStack people={b.participants.map((p) => ({ name: p.display_name, src: b.profiles.find((x) => x.id === p.user_id)?.avatar_url }))} max={5} size={36} /></Link>
             {state === 'active' && <div className="w-32"><Progress value={Math.round((elapsed / total) * 100)} label="Event progress" /></div>}
           </div>
+          {unseen > 0 && <Link to={`${base}/updates`} className="flex min-h-16 items-center gap-3 rounded-2xl bg-accent-soft p-4"><Sparkles className="h-6 w-6 shrink-0 text-accent" aria-hidden /><span className="min-w-0 flex-1"><span className="block font-display text-lg font-semibold">What's New</span><span className="block text-ink-soft">{unseen} {unseen === 1 ? 'update' : 'updates'} since you last looked</span></span><ArrowRight className="h-5 w-5 text-accent" aria-hidden /></Link>}
           {state === 'active' && mode === 'plan' && <Card className="flex items-center justify-between gap-3 bg-ink p-4 text-white"><div><div className="font-display text-lg font-semibold">It's happening today</div><p className="text-white/80">Go Mode shows just what you need now.</p></div><Button asChild variant="soft" onClick={() => setMode('go')}><Link to={`${base}/today`}>Open Go</Link></Button></Card>}
           {state === 'active' && <NowNext {...nn} />}
           {state === 'completed' && <Card className="p-4"><div className="font-display text-lg font-semibold">This event is over</div><p className="text-ink-soft">Everything stays here. You can reuse it from Settings.</p><Button asChild variant="soft" className="mt-3"><Link to={`${base}/settings`}>Duplicate or archive</Link></Button></Card>}
@@ -72,7 +76,7 @@ export function OverviewPage() {
           <Link to={`${base}/packing`} className="rounded-2xl bg-card p-4 shadow-soft"><Luggage className="mb-2 h-5 w-5 text-teal" aria-hidden /><div className="font-display text-2xl font-semibold">{pack.pct}%</div><div className="mb-2 text-[15px] text-ink-soft">{pack.done} of {pack.total} packed</div><Progress value={pack.pct} label="Packing progress" /></Link>
           <Link to={`${base}/tasks`} className="rounded-2xl bg-card p-4 shadow-soft"><CheckSquare className="mb-2 h-5 w-5 text-teal" aria-hidden /><div className="font-display text-2xl font-semibold">{open.length}</div><div className="text-[15px] text-ink-soft">task{open.length === 1 ? '' : 's'} left</div></Link>
         </section>
-        {b.activity.length > 0 && <section><SectionTitle>Recent updates</SectionTitle><ul className="space-y-3">{b.activity.slice(0, 6).map((a) => <li key={a.id} className="flex gap-2.5"><Avatar name={b.profiles.find((p) => p.id === a.actor_id)?.display_name} src={b.profiles.find((p) => p.id === a.actor_id)?.avatar_url} size={30} /><div className="min-w-0"><p className="leading-snug">{describeActivity(a, personName(a.actor_id))}</p><p className="text-sm text-ink-soft">{timeAgo(a.created_at)}</p></div></li>)}</ul></section>}
+        {b.activity.length > 0 && <section><SectionTitle action={<Link to={`${base}/updates`} className="flex items-center gap-1 font-semibold text-teal">See all<ArrowRight className="h-4 w-4" aria-hidden /></Link>}>Recent updates</SectionTitle><ul className="space-y-3">{b.activity.slice(0, 6).map((a) => <li key={a.id} className="flex gap-2.5"><Avatar name={b.profiles.find((p) => p.id === a.actor_id)?.display_name} src={b.profiles.find((p) => p.id === a.actor_id)?.avatar_url} size={30} /><div className="min-w-0"><p className="leading-snug">{describeActivity(a, personName(a.actor_id))}</p><p className="text-sm text-ink-soft">{timeAgo(a.created_at)}</p></div></li>)}</ul></section>}
         {!b.travel.length && !b.stays.length && canEdit && <button onClick={openMore} className="flex w-full items-center gap-2 font-semibold text-teal"><Compass className="h-5 w-5" aria-hidden />Browse all sections</button>}
       </div>
     </div>

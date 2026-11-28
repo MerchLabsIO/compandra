@@ -205,6 +205,53 @@ describe('storage policies', () => {
   });
 });
 
+describe("what's new", () => {
+  it('groups additions into one notification per person, counts unseen, and clears on viewing', async () => {
+    const e = await rpc1(U.owner, `select create_event($1::jsonb)`, [JSON.stringify({ workspace_id: ws, title: 'News trip', start_date: '2027-09-01', end_date: '2027-09-02', member_ids: [U.editor, U.viewer] })]);
+    await as(U.viewer, 'select mark_event_seen($1)', [e]);
+    await as(U.owner, 'select mark_event_seen($1)', [e]);
+    const before = (await as(U.viewer, `select id from notifications where kind='new_activity' and event_id=$1`, [e])).length;
+    await as(U.editor, `insert into itinerary_items(event_id,title) values($1,'Lunch')`, [e]);
+    const [l] = await as(U.editor, `insert into packing_lists(event_id,name) values($1,'Bags') returning id`, [e]);
+    await as(U.editor, `insert into packing_items(event_id,list_id,name) values($1,$2,'Socks'),($1,$2,'Hats')`, [e, l.id]);
+    const n = await as(U.viewer, `select title, body, group_count, link, read_at from notifications where kind='new_activity' and event_id=$1 and read_at is null`, [e]);
+    expect(n.length - 0).toBe(1);
+    expect(n[0].group_count).toBe(4);
+    expect(n[0].title).toBe('editor added to News trip');
+    expect(n[0].body).toMatch(/^4 new items, including Packing: (Socks|Hats)$/);
+    expect(n[0].link).toBe(`/events/${e}/updates`);
+    expect(before).toBeGreaterThanOrEqual(0);
+    // The person who made the changes is not notified, and sees nothing unseen.
+    expect(await as(U.editor, `select 1 from notifications where kind='new_activity' and event_id=$1 and actor_id=$2`, [e, U.editor])).toHaveLength(0);
+    const [u] = await as(U.viewer, 'select unseen from unseen_activity() where event_id=$1', [e]);
+    expect(u.unseen).toBe(4);
+    // Checkmarks are not news.
+    await as(U.editor, `update packing_items set is_packed=true where event_id=$1`, [e]);
+    expect((await as(U.viewer, 'select unseen from unseen_activity() where event_id=$1', [e]))[0].unseen).toBe(4);
+    await as(U.viewer, 'select mark_event_seen($1)', [e]);
+    expect(await as(U.viewer, 'select unseen from unseen_activity() where event_id=$1', [e])).toHaveLength(0);
+    expect(await as(U.viewer, `select 1 from notifications where kind='new_activity' and event_id=$1 and read_at is null`, [e])).toHaveLength(0);
+    // Outsiders can't mark or count events they can't see.
+    await expect(as(U.outsider, 'select mark_event_seen($1)', [e])).rejects.toThrow(/access/);
+    expect(await as(U.outsider, 'select * from unseen_activity() where event_id=$1', [e])).toHaveLength(0);
+    await expect(as(U.outsider, 'select notify_activity()')).rejects.toThrow();
+  });
+  it('respects the preference and does not double-notify assignees', async () => {
+    const e = await rpc1(U.owner, `select create_event($1::jsonb)`, [JSON.stringify({ workspace_id: ws, title: 'Pref trip', start_date: '2027-09-05', end_date: '2027-09-05', member_ids: [U.editor, U.viewer] })]);
+    await as(U.viewer, 'select mark_event_seen($1)', [e]);
+    await as(U.owner, 'select mark_event_seen($1)', [e]);
+    const unread = `select 1 from notifications where kind='new_activity' and event_id=$1 and read_at is null`;
+    await as(U.viewer, `update profiles set notification_prefs = notification_prefs || '{"new_activity": false}' where id=$1`, [U.viewer]);
+    await as(U.editor, `insert into notes(event_id,title) values($1,'Gate code')`, [e]);
+    expect(await as(U.viewer, unread, [e])).toHaveLength(0);
+    await as(U.viewer, `update profiles set notification_prefs = notification_prefs || '{"new_activity": true}' where id=$1`, [U.viewer]);
+    await as(U.editor, `insert into tasks(event_id,title,assignee_id) values($1,'Book car',$2)`, [e, U.viewer]);
+    expect(await as(U.viewer, unread, [e])).toHaveLength(0);
+    expect(await as(U.viewer, `select 1 from notifications where kind='task_assigned' and event_id=$1`, [e])).toHaveLength(1);
+    expect((await as(U.owner, `select group_count from notifications where kind='new_activity' and event_id=$1 and read_at is null`, [e]))[0].group_count).toBe(2);
+  });
+});
+
 describe('lists', () => {
   it('editors manage, viewers only check off, outsiders see nothing, duplicates reset', async () => {
     const [l] = await as(U.editor, `insert into event_lists(event_id,name) values($1,'Grocery') returning id`, [ev]);

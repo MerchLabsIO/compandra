@@ -1,8 +1,9 @@
 import * as React from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, CalendarCheck, Ellipsis, Plus, Search, Settings, Ticket, LayoutDashboard, Compass, ClipboardList, CheckSquare, NotebookPen } from 'lucide-react';
+import { ArrowLeft, CalendarCheck, Ellipsis, Plus, Search, Settings, Ticket, LayoutDashboard, Compass, ClipboardList, CheckSquare, NotebookPen, Bell, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { useEventRealtime } from '@/realtime/useRealtime';
+import { useUnseen } from '@/data/hooks';
 import { Button } from '@/components/ui/button';
 import { EmptyState, PageLoader, Segmented, Input, Field } from '@/components/ui/misc';
 import { Sheet, useIsDesktop } from '@/components/ui/sheet';
@@ -45,6 +46,7 @@ export function EventLayout() {
   const nav = useNavigate();
   const { pathname } = useLocation();
   const desktop = useIsDesktop();
+  const unseen = useUnseen().get(eventId) ?? 0;
   const ctx: EventCtx | null = q.data && derived ? {
     b: q.data, ...derived, mode, setMode, run, userId, openItem: setItemId, addActivity: (defaults) => setForm({ defaults }),
     editItem: (item) => { setItemId(null); setForm({ item }); }, quickAdd: () => setQuick(true), openMore: () => setMore(true),
@@ -60,10 +62,10 @@ export function EventLayout() {
   const mods = MODULE_ORDER.filter((k) => event.modules.includes(k) || !MODULES[k].optional);
   const pinned = (event.pinned_modules.filter((k) => mods.includes(k)).slice(0, 3)) as ModuleKey[];
   const tabs = mode === 'go'
-    ? [{ to: `${base}/today`, label: 'Today', icon: CalendarCheck }, { to: `${base}/agenda`, label: 'Agenda', icon: ClipboardList }, { to: `${base}/passes`, label: 'Passes', icon: Ticket }, { to: `${base}/tasks`, label: 'Tasks', icon: CheckSquare }]
+    ? [{ to: `${base}/today`, label: 'Today', icon: CalendarCheck }, { to: `${base}/agenda`, label: 'Agenda', icon: ClipboardList }, { to: `${base}/passes`, label: 'Passes', icon: Ticket }, { to: `${base}/updates`, label: "What's New", icon: Sparkles }, { to: `/search?event=${eventId}`, label: 'Search', icon: Search }, { to: `${base}/tasks`, label: 'Tasks', icon: CheckSquare }]
     : [{ to: base, label: 'Overview', icon: LayoutDashboard, end: true }, ...pinned.map((k) => ({ to: `${base}/${MODULES[k].path}`, label: MODULES[k].label, icon: MODULES[k].icon }))];
   const showFab = ctx.canEdit && !/\/(settings|participants)$/.test(pathname);
-  const desktopTabs = [{ to: base, label: 'Overview', end: true }, { to: `${base}/today`, label: 'Today' }, ...mods.map((k) => ({ to: `${base}/${MODULES[k].path}`, label: MODULES[k].label })), { to: `${base}/passes`, label: 'Passes' }];
+  const desktopTabs = [{ to: base, label: 'Overview', end: true }, { to: `${base}/today`, label: 'Today' }, { to: `${base}/updates`, label: "What's New" }, ...mods.map((k) => ({ to: `${base}/${MODULES[k].path}`, label: MODULES[k].label })), { to: `${base}/passes`, label: 'Passes' }];
 
   return (
     <EventCtxProvider.Provider value={ctx}>
@@ -72,7 +74,8 @@ export function EventLayout() {
           <Link to="/" aria-label="Back to home" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-sand"><ArrowLeft className="h-5 w-5" /></Link>
           <h1 className="min-w-0 flex-1 truncate font-display text-[19px] font-semibold">{event.title}</h1>
           <div className="w-32 shrink-0"><Segmented label="Mode" value={mode} onChange={switchMode} options={[{ value: 'plan', label: 'Plan' }, { value: 'go', label: 'Go' }]} /></div>
-          <Link to={`/search?event=${eventId}`} aria-label="Search this event" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-sand"><Search className="h-5 w-5" /></Link>
+          <Link to={`/events/${eventId}/updates`} aria-label={unseen ? `What's new, ${unseen} unseen` : "What's new"} className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-sand"><Bell className="h-5 w-5" />{unseen > 0 && <span aria-hidden className="absolute right-1 top-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-bold text-white">{unseen > 9 ? '9+' : unseen}</span>}</Link>
+          {desktop && <Link to={`/search?event=${eventId}`} aria-label="Search this event" className="grid h-11 w-11 shrink-0 place-items-center rounded-full hover:bg-sand"><Search className="h-5 w-5" /></Link>}
           {desktop && <Link to={`${base}/settings`} aria-label="Event settings" className="grid h-11 w-11 place-items-center rounded-full hover:bg-sand"><Settings className="h-5 w-5" /></Link>}
         </div>
         {desktop && <nav aria-label="Event sections" className="no-scrollbar flex gap-1 overflow-x-auto px-6 pb-2">
