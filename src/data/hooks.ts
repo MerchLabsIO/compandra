@@ -16,6 +16,14 @@ export function useUnseen() {
   } });
   return q.data ?? new Map<string, number>();
 }
+/** Unread chat messages per event, and whether any mention the person. */
+export function useUnreadChat() {
+  const q = useQuery({ queryKey: ['unread-chat'], enabled: navigator.onLine, staleTime: 20_000, retry: false, queryFn: async () => {
+    const rows = await rpc<{ event_id: string; unread: number; mentioned: boolean }[]>('unread_chat', {});
+    return new Map(rows.map((r) => [r.event_id, { unread: r.unread, mentioned: r.mentioned }]));
+  } });
+  return q.data ?? new Map<string, { unread: number; mentioned: boolean }>();
+}
 export const useSignedUrl = (path?: string | null) => useQuery({ queryKey: ['signed', path], queryFn: () => signedUrl(path!), enabled: !!path && navigator.onLine, staleTime: 45 * 60_000, retry: 1 });
 export const useSyncState = () => useSyncExternalStore(syncQueue.subscribe, syncQueue.get);
 

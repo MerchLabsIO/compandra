@@ -15,6 +15,10 @@ export function useEventRealtime(eventId: string) {
     const refresh = () => { clearTimeout(t); t = setTimeout(() => { void qc.invalidateQueries({ queryKey: keys.bundle(eventId) }); void qc.invalidateQueries({ queryKey: ['unseen'] }); }, 250); };
     const ch = supabase.channel(`event:${eventId}`)
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_log', filter: `event_id=eq.${eventId}` }, refresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'event_messages', filter: `event_id=eq.${eventId}` }, () => {
+        void qc.invalidateQueries({ queryKey: ['chat', eventId] });
+        void qc.invalidateQueries({ queryKey: ['unread-chat'] });
+      })
       .subscribe((s) => { if (s === 'SUBSCRIBED') { if (joined) refresh(); joined = true; } });
     return () => { clearTimeout(t); void supabase.removeChannel(ch); };
   }, [eventId, qc]);
@@ -30,6 +34,7 @@ export function useNotificationsRealtime(userId: string) {
         void qc.invalidateQueries({ queryKey: ['notifications', userId] });
         void qc.invalidateQueries({ queryKey: keys.events });
         void qc.invalidateQueries({ queryKey: ['unseen'] });
+        if (n.kind === 'mention') void qc.invalidateQueries({ queryKey: ['unread-chat'] });
       })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` }, () => {
         void qc.invalidateQueries({ queryKey: ['notifications', userId] });

@@ -1,12 +1,12 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Bell, CalendarHeart, CheckSquare, Plus, Search } from 'lucide-react';
+import { Bell, CalendarHeart, CheckSquare, MessageCircle, Plus, Search } from 'lucide-react';
 import { CoverArt } from '@/components/CoverArt';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarStack, Badge, EmptyState, PageLoader, SectionTitle, Segmented } from '@/components/ui/misc';
 import { useAuth } from '@/auth/AuthProvider';
-import { useEvents, useUnseen } from '@/data/hooks';
+import { useEvents, useUnreadChat, useUnseen } from '@/data/hooks';
 import type { EventListRow } from '@/data/api';
 import { supabase } from '@/lib/supabase';
 import { countdownLabel, eventState, formatDayShort, formatRange, timeAgo } from '@/domain/time';
@@ -19,9 +19,13 @@ export function EventCard({ e, hero }: { e: EventListRow; hero?: boolean }) {
   const { workspaces } = useAuth();
   const family = workspaces.length > 1 ? workspaces.find((w) => w.workspace.id === e.workspace_id)?.workspace.name : undefined;
   const unseen = useUnseen().get(e.id) ?? 0;
+  const chat = useUnreadChat().get(e.id);
   return (
     <Link to={`/events/${e.id}`} className="block overflow-hidden rounded-3xl bg-card shadow-soft">
-      <div className={cn('relative', hero ? 'h-52' : 'h-32')}><CoverArt scene={e.cover_scene} path={e.cover_path} /><Badge tone={toneFor[s]} className="absolute left-3 top-3 shadow-soft">{countdownLabel(e)}</Badge>{unseen > 0 && <span aria-label={`${unseen} new ${unseen === 1 ? 'update' : 'updates'}`} className="absolute right-3 top-3 flex h-8 items-center gap-1 rounded-full bg-accent px-2.5 text-[14px] font-bold text-white shadow-soft"><Bell className="h-4 w-4" aria-hidden />{unseen > 99 ? '99+' : unseen}</span>}</div>
+      <div className={cn('relative', hero ? 'h-52' : 'h-32')}><CoverArt scene={e.cover_scene} path={e.cover_path} /><Badge tone={toneFor[s]} className="absolute left-3 top-3 shadow-soft">{countdownLabel(e)}</Badge>{(unseen > 0 || !!chat?.unread) && <span className="absolute right-3 top-3 flex gap-1.5">
+          {!!chat?.unread && <span aria-label={`${chat.unread} unread ${chat.unread === 1 ? 'message' : 'messages'}${chat.mentioned ? ', you were mentioned' : ''}`} className={cn('flex h-8 items-center gap-1 rounded-full px-2.5 text-[14px] font-bold text-white shadow-soft', chat.mentioned ? 'bg-gold' : 'bg-teal')}><MessageCircle className="h-4 w-4" aria-hidden />{chat.mentioned ? '@' : chat.unread > 99 ? '99+' : chat.unread}</span>}
+          {unseen > 0 && <span aria-label={`${unseen} new ${unseen === 1 ? 'update' : 'updates'}`} className="flex h-8 items-center gap-1 rounded-full bg-accent px-2.5 text-[14px] font-bold text-white shadow-soft"><Bell className="h-4 w-4" aria-hidden />{unseen > 99 ? '99+' : unseen}</span>}
+        </span>}</div>
       <div className="flex items-end justify-between gap-3 p-4">
         <div className="min-w-0"><h3 className={cn('font-display font-semibold leading-tight', hero ? 'text-[25px]' : 'text-xl')}>{e.title}</h3><p className="text-[15px] text-ink-soft">{formatRange(e.start_date, e.end_date)}{e.destination ? `, ${e.destination}` : ''}</p>{family && <p className="text-[15px] font-medium text-teal">{family}</p>}</div>
         <AvatarStack people={e.event_participants.map((p) => ({ name: p.display_name }))} max={3} size={28} />
