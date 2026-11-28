@@ -1,13 +1,21 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { CancelledError, friendlyError, loadBundle, loadEvents, signedUrl } from './api';
+import { CancelledError, friendlyError, loadBundle, loadEvents, rpc, signedUrl } from './api';
 import { syncQueue } from '@/offline/queue';
 import type { EventBundle } from '@/domain/types';
 
 export const keys = { bundle: (id: string) => ['bundle', id], events: ['events'] as const };
 export const useBundle = (id: string) => useQuery({ queryKey: keys.bundle(id), queryFn: () => loadBundle(id), staleTime: 15_000, enabled: !!id });
 export const useEvents = () => useQuery({ queryKey: keys.events, queryFn: loadEvents, staleTime: 30_000 });
+/** Unseen updates per event (activity by others since the person last opened What's New). */
+export function useUnseen() {
+  const q = useQuery({ queryKey: ['unseen'], enabled: navigator.onLine, staleTime: 20_000, retry: false, queryFn: async () => {
+    const rows = await rpc<{ event_id: string; unseen: number }[]>('unseen_activity', {});
+    return new Map(rows.map((r) => [r.event_id, r.unseen]));
+  } });
+  return q.data ?? new Map<string, number>();
+}
 export const useSignedUrl = (path?: string | null) => useQuery({ queryKey: ['signed', path], queryFn: () => signedUrl(path!), enabled: !!path && navigator.onLine, staleTime: 45 * 60_000, retry: 1 });
 export const useSyncState = () => useSyncExternalStore(syncQueue.subscribe, syncQueue.get);
 
