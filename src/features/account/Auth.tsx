@@ -38,7 +38,7 @@ export function SignInPanel({ next }: { next?: string }) {
         if (error) toast.error(/invalid login/i.test(error.message) ? 'That email and password do not match. Try again, or reset your password.' : /not confirmed/i.test(error.message) ? 'Confirm your email first. Check your inbox for the link.' : friendlyError(error));
       } else if (mode === 'signup') {
         if (password.length < 8) { toast.error('Use at least 8 characters for your password.'); return; }
-        const { data, error } = await supabase.auth.signUp({ email: clean(), password, options: { emailRedirectTo: authRedirectUrl() } });
+        const { data, error } = await supabase.auth.signUp({ email: clean(), password, options: { emailRedirectTo: authRedirectUrl(), data: { app: 'compandra' } } });
         if (error) toast.error(friendlyError(error));
         else if (data.user && !data.user.identities?.length) { toast.error('That email already has an account. Sign in, or reset your password.'); setMode('signin'); }
         else if (!data.session) setSent('confirm');
@@ -47,7 +47,7 @@ export function SignInPanel({ next }: { next?: string }) {
         const { error } = await supabase.auth.resetPasswordForEmail(clean(), { redirectTo: authRedirectUrl() });
         if (error) toast.error(friendlyError(error)); else setSent('reset');
       } else {
-        const { error } = await supabase.auth.signInWithOtp({ email: clean(), options: { emailRedirectTo: authRedirectUrl() } });
+        const { error } = await supabase.auth.signInWithOtp({ email: clean(), options: { emailRedirectTo: authRedirectUrl(), data: { app: 'compandra' } } });
         if (error) toast.error(friendlyError(error)); else setSent('link');
       }
     } finally { setBusy(false); }
